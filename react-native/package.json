@@ -1,0 +1,23 @@
+{
+  "name": "@analyticsdrop/react-native",
+  "version": "0.1.0",
+  "description": "AnalyticsDrop screen-journey analytics for React Native. One-line setup, automatic screen capture via React Navigation.",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "src"],
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@analyticsdrop/core": "0.1.0"
+  },
+  "peerDependencies": {
+    "react": ">=17",
+    "react-native": ">=0.68"
+  },
+  "peerDependenciesMeta": {
+    "@react-native-async-storage/async-storage": { "optional": true },
+    "@react-navigation/native": { "optional": true }
+  }
+}

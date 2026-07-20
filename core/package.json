@@ -1,0 +1,12 @@
+{
+  "name": "@analyticsdrop/core",
+  "version": "0.1.0",
+  "description": "Platform-agnostic core for the AnalyticsDrop analytics SDKs. Mirrors the AnalyticsDrop iOS SDK internals: wire format, sessions, batching, identity and transport.",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "src"],
+  "scripts": {
+    "build": "tsc -b"
+  }
+}
