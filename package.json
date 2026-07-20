@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "AnalyticsDrop cross-platform analytics SDKs (shared core + React Native + Web).",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "workspaces": [
     "core",
     "react-native",

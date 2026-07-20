@@ -2,7 +2,7 @@
   "name": "@analyticsdrop/web",
   "version": "0.1.0",
   "description": "AnalyticsDrop screen-journey analytics for the web. One-line setup, automatic route capture for Next.js, React Router and any History-based app. Drop-in <script> snippet included.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": ["dist", "src"],

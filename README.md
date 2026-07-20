@@ -45,7 +45,6 @@ port of the same design.
 This directory is an npm workspace (`core`, `react-native`, `web`).
 
 ```bash
-cd SDK
 npm install
 npm run build          # tsc -b across all three packages
 npm test               # builds, then runs the full test suite (node --test)
@@ -71,11 +70,15 @@ not run by `npm test` and requires the Flutter toolchain.
 > (`react-native`, React Navigation) are not installed during development — the
 > package type-checks against ambient shims and treats them as peers.
 
-The Flutter package is developed with the Flutter toolchain:
+The Flutter package lives in its own repository —
+[analyticsdrop-sdk-flutter](https://github.com/FlywheelStudio/analyticsdrop-sdk-flutter) —
+and is developed with the standard Flutter toolchain (`flutter pub get`, `flutter test`,
+and `cd example && flutter run` for the auto-driving demo harness).
 
-```bash
-cd SDK/flutter
-flutter pub get
-flutter test
-cd example && flutter run   # auto-driving demo harness
-```
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
+---
+
+AnalyticsDrop is a product of [Flywheel Studio](https://flywheel.so).

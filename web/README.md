@@ -80,3 +80,11 @@ and keep the loader stub in your document `<head>`.
 The final flush on tab-hide uses `fetch(..., { keepalive: true })` so events aren't
 lost on navigation away. Sessions, batching, crash recovery and the transport are
 handled by `@analyticsdrop/core`, identical to iOS.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
+---
+
+AnalyticsDrop is a product of [Flywheel Studio](https://flywheel.so).

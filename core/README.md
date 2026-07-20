@@ -85,3 +85,11 @@ Everything else is shared, so every SDK behaves the same.
 cd SDK
 npm test   # builds, then runs the core suite against a mock ingest server
 ```
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
+---
+
+AnalyticsDrop is a product of [Flywheel Studio](https://flywheel.so).

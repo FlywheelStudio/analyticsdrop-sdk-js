@@ -77,3 +77,11 @@ AnalyticsDrop.setScreenName("Checkout");
 
 Sessions, batching (20 events / 30 s / on background), crash recovery, and the
 `POST /v1/events` transport are handled by `@analyticsdrop/core`, identical to iOS.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
+---
+
+AnalyticsDrop is a product of [Flywheel Studio](https://flywheel.so).
