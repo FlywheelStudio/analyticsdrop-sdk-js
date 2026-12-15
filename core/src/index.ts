@@ -6,10 +6,12 @@ export { uuidv4 } from "./uuid";
 export { EventType } from "./wire";
 export type {
   AnalyticsDropValue,
+  UserProperties,
   ScreenKind,
   WireContext,
   WireScreen,
   WireTrack,
   WireEvent,
   WireBatch,
+  BuildEnvironment,
 } from "./wire";

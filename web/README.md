@@ -11,6 +11,7 @@ import { AnalyticsDrop } from "@analyticsdrop/web";
 
 AnalyticsDrop.start("ad_test_…", { endpoint: "https://ingest.example.com" });
 AnalyticsDrop.identify("cust_123");
+AnalyticsDrop.setUserProperties({ plan: "pro", cohort: "beta" });
 AnalyticsDrop.track("purchase", { value: 9.99, plan: "pro" });
 ```
 
@@ -48,7 +49,7 @@ script finishes loading:
 <!-- 1. loader stub: buffers early calls -->
 <script>
 !function(w){w.AnalyticsDrop=w.AnalyticsDrop||{q:[]};
-["start","identify","track","page","setScreenName"].forEach(function(m){
+["start","identify","reset","track","setUserProperties","setInternal","page","setScreenName"].forEach(function(m){
   w.AnalyticsDrop[m]=w.AnalyticsDrop[m]||function(){(w.AnalyticsDrop.q=w.AnalyticsDrop.q||[]).push([m,[].slice.call(arguments)])};
 });}(window);
 </script>
@@ -72,7 +73,10 @@ and keep the loader stub in your document `<head>`.
 |--------|-------------|
 | `AnalyticsDrop.start(apiKey, options?)` | Initialize. `options`: `endpoint`, `debug`, `autoTrackRoutes` (default `true`), plus core tunables. |
 | `AnalyticsDrop.identify(userId)` | Link an external user id. |
+| `AnalyticsDrop.reset()` | Forget the current user. Call it on logout and after account deletion: clears the user id and user properties, switches to a new anonymous id, and starts a new session. |
 | `AnalyticsDrop.track(name, properties?)` | Manual event; properties are string/number/boolean. |
+| `AnalyticsDrop.setUserProperties(traits)` | Attach custom user traits (e.g. `{ plan: "pro" }`); merged into user metadata and filterable in the dashboard. |
+| `AnalyticsDrop.setInternal(flag)` | Mark this device as a team or test device (`true`) or count it again (`false`). Survives relaunch and `reset()`. |
 | `AnalyticsDrop.page(pathname?)` | Manually record a page view (virtual pages, modal steps). |
 | `AnalyticsDrop.setScreenName(name)` | Manual screen view with an exact name. |
 | `AnalyticsDrop.stop()` | Stop auto route tracking and timers. |
@@ -88,3 +92,18 @@ MIT — see [LICENSE](./LICENSE).
 ---
 
 AnalyticsDrop is a product of [Flywheel Studio](https://flywheel.so).
+
+## Keep your own devices out of the numbers
+
+Development builds are left out automatically: the SDK sends `environment: "debug"` with every
+event from `localhost`, `127.0.0.1` or a `.local` host, and AnalyticsDrop leaves those devices out of every report. Their events are
+still sent and kept.
+
+Mark a team phone or test device by hand:
+
+```ts
+AnalyticsDrop.setInternal(true);  // this device is a team or test device
+AnalyticsDrop.setInternal(false); // count it again
+```
+
+The flag belongs to the device. It survives a relaunch and `reset()`. For a staging site, pass `environment: "debug"` to `start()`.

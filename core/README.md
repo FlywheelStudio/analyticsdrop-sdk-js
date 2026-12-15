@@ -42,15 +42,23 @@ You normally don't depend on this directly — use `@analyticsdrop/react-native`
         "name": "purchase",
         "properties": { "value": 9.99 }
       },
-      "context": { "appVersion": "0", "build": "0", "os": "…", "device": "…", "sdk": "analyticsdrop-web/0.1.0" }
+      "context": {                    // device/app snapshot; extra fields are best-effort
+        "appVersion": "1.4.2", "build": "88", "os": "iOS", "osVersion": "17.5",
+        "device": "iPhone16,2", "deviceType": "phone", "manufacturer": "Apple",
+        "language": "en", "locale": "en-US", "timezone": "America/New_York",
+        "sdk": "analyticsdrop-web/0.1.0"
+      },
+      "userProperties": { "plan": "pro" } // custom traits from setUserProperties(); omitted if none
     }
   ]
 }
 ```
 
-Optional fields (`userId`, `screen`, `event`, `thumbnailPng`, `name`, `properties`)
-are omitted when absent — `JSON.stringify` drops `undefined`, matching iOS's nil
-omission.
+Optional fields (`userId`, `screen`, `event`, `thumbnailPng`, `name`, `properties`,
+the extra `context` device fields, `userProperties`) are omitted when absent —
+`JSON.stringify` drops `undefined`, matching iOS's nil omission. The backend folds
+`context` + `userProperties` into a per-user metadata bag (device context wins on
+key collision).
 
 ## Writing a platform adapter
 
@@ -70,9 +78,11 @@ await core.start("ad_test_…", platform, { endpoint: "https://…" });
 
 // then drive it:
 core.identify("cust_123");
+core.setUserProperties({ plan: "pro" });   // custom user traits -> user metadata
 core.track("purchase", { value: 9.99 });
 core.captureScreen("Home", "web", "Home"); // debounced screen view
 core.setScreenName("Checkout");            // manual screen view
+core.reset();                              // logout / account deletion: new anon id, no user
 ```
 
 The adapter supplies only what's platform-specific (persistence, app-lifecycle

@@ -21,16 +21,49 @@ difference is *how screens are auto-captured*:
 
 ## Shared contract (identical everywhere)
 
-- **Public API:** `start(apiKey, …)` · `identify(userId)` · `track(event, properties)` ·
-  `setScreenName(name)` + automatic screen capture.
+- **Public API:** `start(apiKey, …)` · `identify(userId)` · `reset()` · `track(event, properties)` ·
+  `setUserProperties(traits)` · `setScreenName(name)` + automatic screen capture.
+- **Reset:** `reset()` ends the session under the old identity, clears the user id and user
+  properties, rotates and persists a new anonymous id, then starts a new session. Call it on
+  logout and after account deletion. Already-queued events keep their old ids.
 - **Sessions:** begin on foreground; end after a 30 s background grace; per-session `seq` counter.
 - **Batching:** flush at 20 events, every 30 s, and on background.
 - **Screen-view debounce:** identical fingerprint within 300 ms is dropped.
 - **Crash recovery:** unsent events are persisted and resent on next launch.
 - **Transport:** `POST {endpoint}/v1/events`, header `X-AnalyticsDrop-Key`, 2 retries with 1 s/2 s backoff.
-- **Wire format:** `{ batch: [{ type, eventId, anonymousId, userId?, sessionId, seq, ts, screen?, event?, context }] }`
+- **Wire format:** `{ batch: [{ type, eventId, anonymousId, userId?, sessionId, seq, ts, screen?, event?, context, userProperties? }] }`
   with event types `screen_view | track | identify | session_start | session_end`.
   Nil optionals are omitted (e.g. `userId` before `identify`).
+
+### Team and test devices (`setInternal`, build environment)
+
+Every SDK exposes `setInternal(true | false)` and detects the build environment (D60):
+
+- `context.internal` — sent on every event after the app has called `setInternal` once. Absent
+  means "no change". The flag belongs to the **device**: persist it next to the anonymous id, and
+  `reset()` must not clear it.
+- `context.environment` — `production`, `testflight` or `debug`, detected on every event. The
+  backend marks a `debug` device internal unless the event also carries `internal: false`.
+- Never drop or block events for an internal device. The backend decides what the reads count.
+
+### User metadata (device context + custom traits)
+
+Every event carries a `context` snapshot of the device/app — the SDK collects what each platform
+exposes without extra dependencies (OS + version, device type/model, manufacturer, language,
+locale, timezone, screen, app version, SDK version). The backend folds `context` into a per-user
+**metadata** bag under reserved keys.
+
+Developers can attach their own traits with `setUserProperties`:
+
+```ts
+AnalyticsDrop.setUserProperties({ plan: "pro", cohort: "beta", teamSize: 12 });
+```
+
+Traits are shallow-merged, carried on every subsequent event as `userProperties`, and merged into
+the same user metadata bag (device context wins on key collision — prefer product-specific names).
+Values must be `string | number | boolean`. The dashboard then filters flows by any metadata key
+(`/journey`) and shows a user's full metadata on their timeline (`/users`). No screen text is ever
+collected — the privacy invariant is unaffected.
 
 ## Architecture
 

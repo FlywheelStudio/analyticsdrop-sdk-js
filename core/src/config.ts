@@ -1,6 +1,8 @@
 // Immutable SDK configuration — mirrors iOS `Config.swift`.
 // Time-based values are milliseconds here (JS convention) vs. seconds on iOS.
 
+import type { BuildEnvironment } from "./wire";
+
 export interface AnalyticsDropOptions {
   /** Base URL of the backend. Defaults to the hosted endpoint; pass a local URL for dev. */
   endpoint?: string;
@@ -14,10 +16,17 @@ export interface AnalyticsDropOptions {
   sessionGrace?: number;
   /** Ignore a repeated identical fingerprint seen within this window (ms). Default 300. */
   debounceInterval?: number;
+  /**
+   * The build environment to report. Default: what the platform detects (for example `debug` in a
+   * development build). Pass `"testflight"` from a beta build, which JS alone cannot detect.
+   */
+  environment?: BuildEnvironment;
 }
 
-export interface AnalyticsDropConfig extends Required<AnalyticsDropOptions> {
+export interface AnalyticsDropConfig extends Required<Omit<AnalyticsDropOptions, "environment">> {
   apiKey: string;
+  /** Explicit environment from the options; undefined means "ask the platform". */
+  environment?: BuildEnvironment;
 }
 
 /** Placeholder hosted endpoint; dev/POC passes an explicit local URL to `start`. */
@@ -32,5 +41,6 @@ export function resolveConfig(apiKey: string, o: AnalyticsDropOptions = {}): Ana
     flushInterval: o.flushInterval ?? 30_000,
     sessionGrace: o.sessionGrace ?? 30_000,
     debounceInterval: o.debounceInterval ?? 300,
+    environment: o.environment,
   };
 }

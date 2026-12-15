@@ -2,7 +2,7 @@
 // host implement these; everything else (sessions, batching, transport, wire
 // format) lives in the shared core so all SDKs behave identically to iOS.
 
-import type { WireContext } from "./wire";
+import type { BuildEnvironment, WireContext } from "./wire";
 
 /**
  * Key/value persistence. Mirrors the two iOS stores (Keychain for the anonymous
@@ -27,4 +27,6 @@ export interface AnalyticsDropPlatform {
   lifecycle: AnalyticsDropLifecycle;
   /** Best-effort device/app context snapshot (may be sync or async). */
   deviceContext(): WireContext | Promise<WireContext>;
+  /** The build environment this platform can detect (D60). Absent: `production`. */
+  detectEnvironment?(): BuildEnvironment;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@analyticsdrop/react-native",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AnalyticsDrop screen-journey analytics for React Native. One-line setup, automatic screen capture via React Navigation.",
   "license": "MIT",
   "main": "./dist/index.js",
@@ -10,7 +10,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@analyticsdrop/core": "0.1.0"
+    "@analyticsdrop/core": "0.2.0"
   },
   "peerDependencies": {
     "react": ">=17",

@@ -30,14 +30,51 @@ export type ScreenKind =
   | "web"
   | "manual";
 
-/** One-time device/app context snapshot. */
+/**
+ * Device/app context snapshot attached to every event. The five original fields are always
+ * present; the rest are best-effort per platform. The backend folds these (plus `userProperties`)
+ * into the user's metadata bag under reserved keys. Never contains screen text.
+ */
 export interface WireContext {
   appVersion: string;
   build: string;
   os: string;
   device: string;
   sdk: string;
+  /** OS version alone, e.g. "17.5". */
+  osVersion?: string;
+  /** Human-friendly model name, e.g. "iPhone 15 Pro". */
+  deviceModel?: string;
+  /** Form factor: phone | tablet | desktop | tv | watch | web. */
+  deviceType?: string;
+  /** Device maker, e.g. "Apple", "Samsung". */
+  manufacturer?: string;
+  /** Preferred language code, e.g. "en". */
+  language?: string;
+  /** Full locale, e.g. "en-US". */
+  locale?: string;
+  /** IANA timezone, e.g. "America/New_York". */
+  timezone?: string;
+  /** Screen size + scale summary, e.g. "393x852@3". */
+  screen?: string;
+  /**
+   * The device flag set by `setInternal()`. Sent only after the app has called it once; absent
+   * means "no change" (D60).
+   */
+  internal?: boolean;
+  /** Build environment, detected on every event (D60). */
+  environment?: BuildEnvironment;
 }
+
+/** Where this build runs. The backend leaves `debug` devices out of the numbers (D60). */
+export type BuildEnvironment = "production" | "testflight" | "debug";
+
+/**
+ * Custom, developer-supplied user traits (set via `setUserProperties`). Merged into the user's
+ * server-side metadata alongside device context. Reserved device keys (see the backend's
+ * RESERVED_METADATA_KEYS) win on collision, so prefer product-specific names like `plan`, `cohort`.
+ */
+export type UserProperties = Record<string, AnalyticsDropValue>;
 
 export interface WireScreen {
   fingerprint: string;
@@ -64,6 +101,8 @@ export interface WireEvent {
   screen?: WireScreen;
   event?: WireTrack;
   context: WireContext;
+  /** Custom user traits set via `setUserProperties`. Omitted when none have been set. */
+  userProperties?: UserProperties;
 }
 
 export interface WireBatch {
