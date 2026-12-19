@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import type { BuildEnvironment, WireContext } from "@analyticsdrop/core";
 
-export const SDK_INFO = "analyticsdrop-react-native/0.2.0";
+export const SDK_INFO = "analyticsdrop-react-native/0.4.0";
 
 function safe<T>(fn: () => T): T | undefined {
   try {

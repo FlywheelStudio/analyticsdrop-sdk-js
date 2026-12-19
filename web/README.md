@@ -49,7 +49,7 @@ script finishes loading:
 <!-- 1. loader stub: buffers early calls -->
 <script>
 !function(w){w.AnalyticsDrop=w.AnalyticsDrop||{q:[]};
-["start","identify","reset","track","setUserProperties","setInternal","page","setScreenName"].forEach(function(m){
+["start","identify","reset","track","setUserProperties","setInternal","setEnabled","page","setScreenName"].forEach(function(m){
   w.AnalyticsDrop[m]=w.AnalyticsDrop[m]||function(){(w.AnalyticsDrop.q=w.AnalyticsDrop.q||[]).push([m,[].slice.call(arguments)])};
 });}(window);
 </script>
@@ -71,19 +71,49 @@ and keep the loader stub in your document `<head>`.
 
 | Method | Description |
 |--------|-------------|
-| `AnalyticsDrop.start(apiKey, options?)` | Initialize. `options`: `endpoint`, `debug`, `autoTrackRoutes` (default `true`), plus core tunables. |
+| `AnalyticsDrop.start(apiKey, options)` | Initialize. `options`: `endpoint` (required, your ingest base URL), `debug`, `environment`, `autoTrackRoutes` (default `true`), plus core tunables. |
 | `AnalyticsDrop.identify(userId)` | Link an external user id. |
 | `AnalyticsDrop.reset()` | Forget the current user. Call it on logout and after account deletion: clears the user id and user properties, switches to a new anonymous id, and starts a new session. |
 | `AnalyticsDrop.track(name, properties?)` | Manual event; properties are string/number/boolean. |
 | `AnalyticsDrop.setUserProperties(traits)` | Attach custom user traits (e.g. `{ plan: "pro" }`); merged into user metadata and filterable in the dashboard. |
 | `AnalyticsDrop.setInternal(flag)` | Mark this device as a team or test device (`true`) or count it again (`false`). Survives relaunch and `reset()`. |
+| `AnalyticsDrop.setEnabled(flag)` / `AnalyticsDrop.isEnabled` | Turn collection off (`false`: stops events, discards pending ones, ends the session) or on again. Stored on the device; survives relaunch and `reset()`. |
 | `AnalyticsDrop.page(pathname?)` | Manually record a page view (virtual pages, modal steps). |
 | `AnalyticsDrop.setScreenName(name)` | Manual screen view with an exact name. |
 | `AnalyticsDrop.stop()` | Stop auto route tracking and timers. |
+| `AnalyticsDrop.startForTesting()` · `.capturedEvents` · `.resetForTesting()` | Test mode for your unit tests (see below). |
 
 The final flush on tab-hide uses `fetch(..., { keepalive: true })` so events aren't
 lost on navigation away. Sessions, batching, crash recovery and the transport are
 handled by `@analyticsdrop/core`, identical to iOS.
+
+## Testing your integration
+
+Test mode lets your app's unit tests assert its own analytics calls. The SDK keeps events in memory
+and sends nothing; it writes nothing to storage.
+
+```ts
+import { AnalyticsDrop } from "@analyticsdrop/web";
+
+beforeEach(() => AnalyticsDrop.startForTesting());
+afterEach(() => AnalyticsDrop.resetForTesting());
+
+test("install is attributed once", () => {
+  handleLaunch(); // your code calls AnalyticsDrop.track("install_attributed", …)
+  handleLaunch();
+  const tracked = AnalyticsDrop.capturedEvents.filter((e) => e.name === "install_attributed");
+  expect(tracked).toHaveLength(1);
+});
+```
+
+- `capturedEvents` is a list of `CapturedEvent`: `type`, `name`, `properties`, `userProperties`,
+  `userId`, `anonymousId`, `sessionId`, `seq`, `ts` (the wire format's names).
+- The first event opens a session, so the list starts with a `session_start`; `reset()` adds a
+  `session_end` and a new `session_start`. Filter on `type` when you only care about `track`.
+- Test mode lasts for the process: a later `start()` does nothing. A second `startForTesting()`
+  clears the state, the same as `resetForTesting()`.
+- In test mode route tracking and thumbnails are off; `AnalyticsDrop.page()` still records a
+  screen view.
 
 ## License
 

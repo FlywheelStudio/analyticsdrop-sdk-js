@@ -108,3 +108,31 @@ export interface WireEvent {
 export interface WireBatch {
   batch: WireEvent[];
 }
+
+/**
+ * What `POST /v1/events` did with a batch (D68). Present on a 2xx response from a backend that
+ * supports it; older backends omit it. The SDK only logs it, in debug mode. Lists name fields,
+ * never values.
+ */
+export interface IngestReport {
+  received: number;
+  accepted: number;
+  duplicates: number;
+  skipped: number;
+  truncated: number;
+  truncatedFields: string[];
+  droppedProperties: number;
+  droppedFields: string[];
+  reservedKeyConflicts: number;
+  reservedKeys: string[];
+  thumbnailsDropped: number;
+}
+
+/** The 2xx body of `POST /v1/events`. Every field past `accepted`/`deduped` is optional. */
+export interface IngestResponse {
+  accepted: number;
+  deduped: number;
+  skipped?: number;
+  reasons?: string[];
+  report?: IngestReport;
+}

@@ -43,6 +43,8 @@ export interface EventQueueOptions {
 export class EventQueue {
   private buffer: WireEvent[] = [];
   private flushing = false;
+  /** `discardAll` ran while a flush was in flight: its result must not touch the new buffer. */
+  private discardedDuringFlush = false;
   private persistTimer?: ReturnType<typeof setTimeout>;
   private readonly maxBuffered: number;
   private readonly persistDebounce: number;
@@ -120,6 +122,11 @@ export class EventQueue {
    */
   async endFlush(uploaded: number, ok: boolean): Promise<void> {
     this.flushing = false;
+    if (this.discardedDuringFlush) {
+      // The buffer was emptied mid-upload (opt-out); its prefix is no longer the uploaded batch.
+      this.discardedDuringFlush = false;
+      return;
+    }
     if (!ok) return;
     this.buffer.splice(0, uploaded);
     await this.persistNow();
@@ -137,6 +144,21 @@ export class EventQueue {
       return parsed.filter(isWireEventShape);
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Drop every buffered and persisted event (opt-out). An opted-out user's backlog must never
+   * ship later, so nothing survives in memory or storage.
+   */
+  async discardAll(): Promise<void> {
+    this.buffer = [];
+    if (this.flushing) this.discardedDuringFlush = true;
+    this.cancelPersist();
+    try {
+      await this.storage.removeItem(QUEUE_KEY);
+    } catch {
+      // best-effort, like every other storage write
     }
   }
 
@@ -173,7 +195,8 @@ export class EventQueue {
     (this.persistTimer as { unref?: () => void }).unref?.();
   }
 
-  private cancelPersist(): void {
+  /** Drop a pending debounced write (test mode leaves the live queue without writing it). */
+  cancelPersist(): void {
     if (this.persistTimer !== undefined) {
       clearTimeout(this.persistTimer);
       this.persistTimer = undefined;

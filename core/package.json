@@ -1,6 +1,6 @@
 {
   "name": "@analyticsdrop/core",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Platform-agnostic core for the AnalyticsDrop analytics SDKs. Mirrors the AnalyticsDrop iOS SDK internals: wire format, sessions, batching, identity and transport.",
   "license": "MIT",
   "main": "./dist/index.js",

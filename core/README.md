@@ -46,7 +46,8 @@ You normally don't depend on this directly — use `@analyticsdrop/react-native`
         "appVersion": "1.4.2", "build": "88", "os": "iOS", "osVersion": "17.5",
         "device": "iPhone16,2", "deviceType": "phone", "manufacturer": "Apple",
         "language": "en", "locale": "en-US", "timezone": "America/New_York",
-        "sdk": "analyticsdrop-web/0.1.0"
+        "sdk": "analyticsdrop-web/0.3.0",
+        "environment": "production"   // D60; "internal": true|false after setInternal()
       },
       "userProperties": { "plan": "pro" } // custom traits from setUserProperties(); omitted if none
     }
@@ -88,6 +89,13 @@ core.reset();                              // logout / account deletion: new ano
 The adapter supplies only what's platform-specific (persistence, app-lifecycle
 signals, device context, and — outside the core — how screens are detected).
 Everything else is shared, so every SDK behaves the same.
+
+## Test mode
+
+`createTestClient()` returns an `AnalyticsDropCore` already in test mode (D72): it sends nothing,
+writes nothing, and keeps the events in `client.capturedEvents`. `startForTesting()` and
+`resetForTesting()` are methods on any `AnalyticsDropCore`. Apps on the web or React Native SDK use
+`AnalyticsDrop.startForTesting()` on the facade instead.
 
 ## Test
 

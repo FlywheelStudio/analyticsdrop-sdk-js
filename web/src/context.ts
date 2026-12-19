@@ -1,6 +1,6 @@
 import type { BuildEnvironment, WireContext } from "@analyticsdrop/core";
 
-export const SDK_INFO = "analyticsdrop-web/0.2.0";
+export const SDK_INFO = "analyticsdrop-web/0.4.0";
 
 /** Coarse OS bucket from the user-agent — never fingerprinting-grade detail. */
 function osFromUA(ua: string): string {

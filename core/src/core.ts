@@ -4,13 +4,26 @@
 // dispatch queue we simply rely on the event loop: state transitions are
 // synchronous, and I/O (storage, network) is fire-and-forget with `void`.
 
-import { resolveConfig, type AnalyticsDropConfig, type AnalyticsDropOptions } from "./config";
+import { isValidEndpoint, resolveConfig, type AnalyticsDropConfig, type AnalyticsDropOptions } from "./config";
 import { IdentityManager } from "./identity";
-import { LIMITS, clampRequired, clampText, clampUserProperties } from "./limits";
-import type { AnalyticsDropPlatform } from "./platform";
+import {
+  EXPERIMENT_TRAIT_PREFIX,
+  EXPOSURE_EVENT,
+  LIMITS,
+  MAX_EXPERIMENT_KEY,
+  MAX_VARIANT,
+  clampRequired,
+  clampText,
+  clampUserProperties,
+  isExperimentKey,
+  isVariant,
+} from "./limits";
+import type { AnalyticsDropPlatform, AnalyticsDropStorage } from "./platform";
 import { EventQueue, MAX_BATCH } from "./queue";
 import { APIClient, type UploadOptions } from "./transport";
+import { debugEventJson } from "./debug-log";
 import { uuidv4 } from "./uuid";
+import { toCapturedEvent, type CapturedEvent } from "./testing";
 import {
   EventType,
   type ScreenKind,
@@ -39,6 +52,18 @@ const FALLBACK_CONTEXT: WireContext = {
 const USER_PROPERTIES_KEY = "analyticsdrop.userProperties";
 /** Storage key for the device's internal flag (D60). `reset()` never clears it. */
 const INTERNAL_KEY = "analyticsdrop.internal";
+/** Storage key for the runtime collection switch (`setEnabled`). Absent means enabled. */
+const ENABLED_KEY = "analyticsdrop.collectionEnabled";
+
+/** A storage that keeps values in memory only (test mode). */
+function memoryStorage(): AnalyticsDropStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+    removeItem: (key) => void map.delete(key),
+  };
+}
 
 export class AnalyticsDropCore {
   private config?: AnalyticsDropConfig;
@@ -55,6 +80,10 @@ export class AnalyticsDropCore {
   /** Set once the persisted flag is read. */
   private internalLoaded = false;
   private environment: BuildEnvironment = "production";
+  /** The collection switch. Undefined until set, or read from storage at `start()`: enabled. */
+  private enabled?: boolean;
+  /** Set once the persisted switch is read. */
+  private enabledLoaded = false;
 
   private sessionId?: string;
   private seq = 0;
@@ -64,6 +93,9 @@ export class AnalyticsDropCore {
   private started = false;
   /** A flush was requested while one was in flight; run it as soon as that one settles. */
   private flushQueued = false;
+  /** Test mode (D72): events go to `captured`, nothing is stored or sent. Lasts for the process. */
+  private testMode = false;
+  private captured: CapturedEvent[] = [];
 
   // screen-view debounce (§3.2)
   private lastFingerprint?: string;
@@ -81,10 +113,22 @@ export class AnalyticsDropCore {
    * identity falls back to an in-memory id, context to the minimum the wire format requires.
    */
   async start(apiKey: string, platform: AnalyticsDropPlatform, options?: AnalyticsDropOptions): Promise<void> {
+    if (this.testMode) {
+      this.log("start() ignored — the SDK is in test mode");
+      return;
+    }
     if (this.started) return;
+    if (!isValidEndpoint(options?.endpoint)) {
+      // Logged even with debug off: without an endpoint every event would be lost in silence.
+      // `started` stays false, so a corrected `start()` call still works.
+      console.error(
+        "[AnalyticsDrop] start() needs an `endpoint`, e.g. start(apiKey, { endpoint: \"https://www.analyticsdrop.com\" }). Nothing will be collected until it is called with one.",
+      );
+      return;
+    }
     this.started = true;
 
-    const config = resolveConfig(apiKey, options);
+    const config = resolveConfig(apiKey, options!);
     this.config = config;
     this.platform = platform;
     this.identity = new IdentityManager(platform.storage);
@@ -104,23 +148,35 @@ export class AnalyticsDropCore {
       this.identity.anonymousId ||= uuidv4(); // memory-only id; capture still works this run
       this.log(`identity load failed (${String(err)}) — using an in-memory anonymous id`);
     }
+    if (this.testMode) return; // startForTesting() ran while start() was awaiting
     await this.loadUserProperties();
     await this.loadInternal();
+    await this.loadEnabled();
+    if (this.testMode) return;
     try {
       this.environment = config.environment ?? platform.detectEnvironment?.() ?? "production";
     } catch {
       this.environment = "production";
     }
     try {
-      this.context = await platform.deviceContext();
+      const context = await platform.deviceContext();
+      if (!this.testMode) this.context = context;
     } catch (err) {
       this.log(`deviceContext failed (${String(err)}) — sending minimal context`);
     }
+    if (this.testMode) return;
 
     // Crash recovery: put the prior run's persisted events back at the head of the buffer so
     // they follow the same retry-and-retain path as new ones. A failed resend no longer
     // discards them (the old code cleared persistence, then fired an unawaited upload).
-    const prior = await this.queue.loadPersisted().catch(() => []);
+    if (this.enabled === false) {
+      // Opted out on a previous run (or before start): nothing from the backlog, or from the
+      // awaits above, may ship. `setEnabled(true)` activates from here without a relaunch.
+      await this.queue.discardAll();
+      this.log("collection disabled by setEnabled(false) — nothing will be sent");
+    }
+    const prior = this.enabled === false ? [] : await this.queue.loadPersisted().catch(() => []);
+    if (this.testMode) return;
     if (prior.length > 0) {
       this.queue.restore(prior);
       this.log(`recovered ${prior.length} event(s) from the previous run`);
@@ -145,7 +201,7 @@ export class AnalyticsDropCore {
   }
 
   private handleForeground(): void {
-    if (!this.config) return;
+    if (!this.config || this.enabled === false) return;
     if (this.endTimer) {
       clearTimeout(this.endTimer);
       this.endTimer = undefined;
@@ -163,7 +219,7 @@ export class AnalyticsDropCore {
   }
 
   private handleBackground(): void {
-    if (!this.config) return;
+    if (!this.config || this.enabled === false) return;
     this.lastBackground = Date.now();
     // Write the buffer out before the app may be killed — the debounced persist might not
     // have fired yet, and a keepalive upload can outlive the page.
@@ -259,6 +315,77 @@ export class AnalyticsDropCore {
     this.persistInternal();
   }
 
+  /**
+   * Turn collection on or off at runtime — for a "share usage data" toggle, a consent answer that
+   * comes after launch, or a server-side kill switch. Same behavior as the Swift SDK.
+   *
+   * Disabling stops all emission, discards every pending event (in memory and in storage: an
+   * opted-out user must not ship their backlog later) and ends the session without an event.
+   * Enabling starts a new session; no restart is needed. The choice is persisted, so later
+   * launches honor it before any event is recorded. A call before `start()` is kept and saved once
+   * `start()` has storage. Not calling `start()` at all is still the strongest off.
+   */
+  setEnabled(enabled: boolean): void {
+    const value = enabled === true;
+    const changed = this.isEnabled !== value;
+    this.enabled = value;
+    if (this.testMode) {
+      // In memory only. Disabling ends the session without an event.
+      if (!value) this.clearSession();
+      return;
+    }
+    this.persistEnabled();
+    if (!changed || !this.queue) return; // before start(): start() applies it
+    if (value) {
+      this.log("collection enabled");
+      this.handleForeground();
+    } else {
+      this.clearSession();
+      void this.queue.discardAll();
+      this.log("collection disabled — pending events discarded");
+    }
+  }
+
+  /** Whether collection is on. True unless `setEnabled(false)` was called, on this run or an earlier one. */
+  get isEnabled(): boolean {
+    return this.enabled !== false;
+  }
+
+  /** Forget the session without emitting `session_end` (opt-out, test mode). */
+  private clearSession(): void {
+    if (this.endTimer) clearTimeout(this.endTimer);
+    this.endTimer = undefined;
+    this.sessionId = undefined;
+    this.seq = 0;
+    this.lastBackground = undefined;
+    this.lastFingerprint = undefined;
+    this.lastFingerprintAt = undefined;
+  }
+
+  private async loadEnabled(): Promise<void> {
+    try {
+      const raw = await this.platform?.storage.getItem(ENABLED_KEY);
+      // A call before start() wins over the stored value.
+      if (this.enabled === undefined && (raw === "true" || raw === "false")) this.enabled = raw === "true";
+    } catch (err) {
+      this.log(`collection switch load failed (${String(err)})`);
+    }
+    this.enabledLoaded = true;
+    this.persistEnabled();
+  }
+
+  private persistEnabled(): void {
+    const storage = this.platform?.storage;
+    if (!storage || !this.enabledLoaded || this.enabled === undefined) return;
+    try {
+      void Promise.resolve(storage.setItem(ENABLED_KEY, String(this.enabled))).catch((err) =>
+        this.log(`collection switch save failed (${String(err)})`),
+      );
+    } catch (err) {
+      this.log(`collection switch save failed (${String(err)})`);
+    }
+  }
+
   private async loadInternal(): Promise<void> {
     try {
       const raw = await this.platform?.storage.getItem(INTERNAL_KEY);
@@ -313,6 +440,23 @@ export class AnalyticsDropCore {
     } catch (err) {
       this.log(`user properties save failed (${String(err)})`);
     }
+  }
+
+  /**
+   * Record that this user sees `variant` of the A/B test `key` (D81). Call it once, at the moment
+   * the user sees the variant; your own flag system still decides who gets which one. It sets the
+   * trait `exp_<key>` = variant and sends one `$exposure` track event with `{ key, variant }`.
+   * The backend counts the first variant a user saw; a user who later sees another one is left
+   * out of the numbers. An invalid key (1–60 of letters, digits, `_ - .`) or variant (1–64) is
+   * ignored, with a debug log.
+   */
+  setExperiment(key: string, variant: string): void {
+    if (!isExperimentKey(key) || !isVariant(variant)) {
+      this.log(`setExperiment ignored — key must be 1-${MAX_EXPERIMENT_KEY} and variant 1-${MAX_VARIANT} of letters, digits, _ - .`);
+      return;
+    }
+    this.setUserProperties({ [`${EXPERIMENT_TRAIT_PREFIX}${key}`]: variant });
+    this.track(EXPOSURE_EVENT, { key, variant });
   }
 
   track(name: string, properties?: Record<string, AnalyticsDropValue>): void {
@@ -377,13 +521,98 @@ export class AnalyticsDropCore {
     void this.queue?.persistNow();
   }
 
+  // MARK: - Test mode (D72)
+
+  /**
+   * Switch to test mode, for an app's own unit tests. Events are kept in memory and read back
+   * through `capturedEvents`. Nothing is sent, and nothing is written to storage: identity, user
+   * properties and the internal flag live in memory only.
+   *
+   * Test mode lasts for the process. A later `start()` does nothing. When `start()` already ran,
+   * this stops its timers and lifecycle listeners and drops its unsent in-memory events; events it
+   * already sent, or wrote to storage, stay where they are. A second call clears the captured
+   * events and the identity, the same as `resetForTesting()`. No event is emitted here: the first
+   * event opens a session, so `capturedEvents` starts with a `session_start`.
+   */
+  startForTesting(): void {
+    if (this.testMode) {
+      this.resetForTesting();
+      return;
+    }
+    if (this.flushTimer) clearInterval(this.flushTimer);
+    if (this.endTimer) clearTimeout(this.endTimer);
+    this.flushTimer = undefined;
+    this.endTimer = undefined;
+    try {
+      this.platform?.lifecycle.stop?.();
+    } catch {
+      // a failing platform hook must not keep the SDK out of test mode
+    }
+    this.queue?.cancelPersist();
+    this.testMode = true;
+    this.started = true;
+    // No platform means no storage: every persist path checks `platform?.storage` and stops.
+    this.platform = undefined;
+    this.queue = undefined;
+    this.transport = undefined;
+    this.flushQueued = false;
+    this.config = resolveConfig("test", { endpoint: "http://test.invalid", debug: this.config?.debug });
+    this.context = FALLBACK_CONTEXT;
+    this.environment = "debug";
+    this.clearTestState();
+  }
+
+  /**
+   * In test mode: forget the captured events, the identity, the user properties, the internal flag
+   * and the session. The SDK stays in test mode. Outside test mode it does nothing.
+   */
+  resetForTesting(): void {
+    if (!this.testMode) return;
+    this.clearTestState();
+  }
+
+  /** True after `startForTesting()`. */
+  get isTestMode(): boolean {
+    return this.testMode;
+  }
+
+  /**
+   * The events emitted since `startForTesting()` or the last `resetForTesting()`, oldest first.
+   * Each read returns copies. Empty outside test mode.
+   */
+  get capturedEvents(): CapturedEvent[] {
+    return this.captured.map((e) => ({
+      ...e,
+      properties: e.properties && { ...e.properties },
+      userProperties: e.userProperties && { ...e.userProperties },
+    }));
+  }
+
+  private clearTestState(): void {
+    if (this.endTimer) clearTimeout(this.endTimer);
+    this.endTimer = undefined;
+    this.captured = [];
+    this.identity = new IdentityManager(memoryStorage());
+    this.identity.anonymousId = uuidv4();
+    this.userProperties = undefined;
+    this.internal = undefined;
+    this.enabled = undefined;
+    this.sessionId = undefined;
+    this.seq = 0;
+    this.lastBackground = undefined;
+    this.lastFingerprint = undefined;
+    this.lastFingerprintAt = undefined;
+  }
+
   // MARK: - Emit / flush
 
   private async emit(
     type: EventType,
     extra: { screen?: WireScreen; track?: WireTrack } = {},
   ): Promise<void> {
-    if (!this.config || !this.identity || !this.queue || !this.context) return;
+    if (!this.config || !this.identity || !this.context) return;
+    if (this.enabled === false) return;
+    if (!this.queue && !this.testMode) return;
     if (!this.sessionId && type !== EventType.SessionStart) this.beginSession();
     if (!this.sessionId) return;
 
@@ -405,8 +634,16 @@ export class AnalyticsDropCore {
       },
       userProperties: this.userProperties,
     };
+    if (this.testMode || !this.queue) {
+      this.captured.push(toCapturedEvent(event));
+      this.log(`${type} seq=${this.seq} captured (test mode)`);
+      return;
+    }
     this.queue.append(event);
     this.log(`${type} seq=${this.seq} ${extra.screen?.fingerprint ?? extra.track?.name ?? ""}`);
+    // The full payload, so an integrator can check a property from the console (D68). Built
+    // only in debug mode: production does no extra work.
+    if (this.config.debug) this.log(`event ${debugEventJson(event)}`);
     if (this.queue.count >= this.config.flushThreshold) void this.flushNow();
   }
 
@@ -417,7 +654,7 @@ export class AnalyticsDropCore {
    * interval timer, the threshold check and a background flush from double-sending.
    */
   private async flushNow(opts: UploadOptions = {}): Promise<void> {
-    if (!this.transport || !this.queue) return;
+    if (!this.transport || !this.queue || this.enabled === false) return;
     const batch = this.queue.beginFlush();
     if (!batch) {
       // Refused because a flush is already in flight. Remember the request so the events that

@@ -24,6 +24,28 @@ export const LIMITS = {
   userPropertyValueLength: 1024,
 } as const;
 
+/**
+ * Experiments (D81). `setExperiment(key, variant)` sets the trait `exp_<key>`, and a trait key is
+ * at most 64 characters, so a key is at most 60. Keys and variants use letters, digits, `_`, `-`
+ * and `.`; the backend ignores anything else.
+ */
+export const EXPERIMENT_TRAIT_PREFIX = "exp_";
+/** The track name `setExperiment` sends. The `$` marks it as the SDK's own event. */
+export const EXPOSURE_EVENT = "$exposure";
+export const MAX_EXPERIMENT_KEY = 60;
+export const MAX_VARIANT = 64;
+const EXPERIMENT_TOKEN = /^[A-Za-z0-9_.-]+$/;
+
+/** True when `key` is a valid experiment key. */
+export function isExperimentKey(key: unknown): key is string {
+  return typeof key === "string" && key.length >= 1 && key.length <= MAX_EXPERIMENT_KEY && EXPERIMENT_TOKEN.test(key);
+}
+
+/** True when `variant` is a valid variant name. */
+export function isVariant(variant: unknown): variant is string {
+  return typeof variant === "string" && variant.length >= 1 && variant.length <= MAX_VARIANT && EXPERIMENT_TOKEN.test(variant);
+}
+
 /** Truncate to `max` characters. Returns undefined for empty/absent input. */
 export function clampText(value: string | undefined, max: number): string | undefined {
   if (value === undefined) return undefined;

@@ -55,7 +55,9 @@ function startServer(opts = {}) {
       }
       requests.push({ url: req.url, headers: req.headers, body: parsed });
       res.writeHead(status, { "Content-Type": "application/json" });
-      res.end("{}");
+      // `opts.body`: the response text, or a function of the 1-based request count.
+      const out = typeof opts.body === "function" ? opts.body(n) : opts.body ?? "{}";
+      res.end(out);
     });
   });
   return new Promise((resolve) => {

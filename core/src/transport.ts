@@ -7,6 +7,7 @@
 // A platform may inject an optional `compress` hook (e.g. web `CompressionStream`).
 
 import type { AnalyticsDropConfig } from "./config";
+import { debugIngestLine } from "./debug-log";
 import type { WireBatch, WireEvent } from "./wire";
 
 export interface UploadOptions {
@@ -45,9 +46,24 @@ export class APIClient {
       }
       const ok = status >= 200 && status <= 299;
       this.log(ok ? `flushed ${body.length}B (HTTP ${status})` : `dropped batch (HTTP ${status})`);
+      if (ok && this.config.debug) await this.logReport(res);
       return ok;
     } catch (err) {
       return this.retry(body, attempt, keepalive, String(err));
+    }
+  }
+
+  /**
+   * Debug only: log the backend's per-batch report (D68). Reading the body can fail (an unload
+   * `keepalive` fetch, an old backend that sends no JSON). It has its own try so a failure here
+   * can never reach `send`'s catch and resend a batch the backend already stored.
+   */
+  private async logReport(res: Response): Promise<void> {
+    try {
+      const line = debugIngestLine(await res.json());
+      if (line) this.log(line);
+    } catch {
+      /* no report: nothing to log */
     }
   }
 
@@ -57,6 +73,7 @@ export class APIClient {
       return false;
     }
     const delay = Math.pow(2, attempt) * 1000; // 1s, 2s
+    this.log(`upload failed (${reason}) — retrying in ${delay / 1000}s`);
     await new Promise((r) => setTimeout(r, delay));
     return this.send(body, attempt + 1, keepalive);
   }

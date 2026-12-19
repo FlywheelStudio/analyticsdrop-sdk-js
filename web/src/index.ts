@@ -1,5 +1,6 @@
 import {
   AnalyticsDropCore,
+  type CapturedEvent,
   type AnalyticsDropOptions,
   type AnalyticsDropValue,
   type UserProperties,
@@ -37,8 +38,12 @@ export interface AnalyticsDropWebOptions extends AnalyticsDropOptions {
  * ```
  */
 export const AnalyticsDrop = {
-  /** Call once, as early as possible. */
-  start(apiKey: string, options: AnalyticsDropWebOptions = {}): void {
+  /**
+   * Call once, as early as possible. `options.endpoint` is required: the base URL of the ingest
+   * backend (for example `https://www.analyticsdrop.com`). Without it nothing is collected.
+   */
+  start(apiKey: string, options: AnalyticsDropWebOptions): void {
+    if (core.isTestMode) return; // test mode lasts for the process (D72)
     const { autoTrackRoutes = true, captureThumbnails = true, ...rest } = options;
     const storage = new WebStorage();
     if (captureThumbnails && !thumbnails) {
@@ -61,6 +66,7 @@ export const AnalyticsDrop = {
         rest,
       )
       .then(() => {
+        if (core.isTestMode) return;
         if (autoTrackRoutes && !uninstallRoutes) {
           uninstallRoutes = installRouteTracking((pathname) => {
             const fp = normalizePath(pathname);
@@ -90,6 +96,18 @@ export const AnalyticsDrop = {
   setInternal(internal: boolean): void {
     core.setInternal(internal);
   },
+  /**
+   * Turn collection on or off at runtime: a "share usage data" toggle, a consent answer, or a
+   * kill switch. Off stops all events, discards the pending ones and ends the session; on starts
+   * a new session. The choice persists across launches. Same behavior as the Swift SDK.
+   */
+  setEnabled(enabled: boolean): void {
+    core.setEnabled(enabled);
+  },
+  /** Whether collection is on: true unless `setEnabled(false)` was called on this device. */
+  get isEnabled(): boolean {
+    return core.isEnabled;
+  },
   /** Manual conversion event. */
   track(name: string, properties?: Record<string, AnalyticsDropValue>): void {
     core.track(name, properties);
@@ -102,6 +120,15 @@ export const AnalyticsDrop = {
   setUserProperties(properties: UserProperties): void {
     core.setUserProperties(properties);
   },
+  /**
+   * Record that this user sees `variant` of the A/B test `key` (D81). Call it once, when the user
+   * sees the variant; your own flag system still decides who gets which one. Sets the trait
+   * `exp_<key>` and sends one `$exposure` event. Keys: 1–60 of letters, digits, `_ - .`;
+   * variants: 1–64. An invalid call is ignored.
+   */
+  setExperiment(key: string, variant: string): void {
+    core.setExperiment(key, variant);
+  },
   /** Manually record a page/screen view (e.g. for virtual pages or modal steps). */
   page(pathname?: string): void {
     const p = pathname ?? (typeof location !== "undefined" ? location.pathname : "/");
@@ -113,6 +140,36 @@ export const AnalyticsDrop = {
   setScreenName(name: string): void {
     core.setScreenName(name);
   },
+  /**
+   * Switch to test mode, for your app's unit tests. The SDK then keeps events in memory, where
+   * `capturedEvents` reads them. Nothing is sent and nothing is written to storage: identity, user
+   * properties and the internal flag live in memory only.
+   *
+   * Test mode lasts for the process: a later `start()` does nothing. When `start()` already ran,
+   * this stops it; events it already sent stay sent. A second call clears the captured events and
+   * the identity, the same as `resetForTesting()`. The first event opens a session, so
+   * `capturedEvents` starts with a `session_start`.
+   */
+  startForTesting(): void {
+    uninstallRoutes?.();
+    uninstallRoutes = undefined;
+    thumbnails = undefined;
+    core.startForTesting();
+  },
+  /**
+   * The events emitted since `startForTesting()` or the last `resetForTesting()`, oldest first.
+   * Empty outside test mode.
+   */
+  get capturedEvents(): CapturedEvent[] {
+    return core.capturedEvents;
+  },
+  /**
+   * In test mode: forget the captured events, the identity, the user properties, the internal
+   * flag and the session. The SDK stays in test mode. Outside test mode it does nothing.
+   */
+  resetForTesting(): void {
+    core.resetForTesting();
+  },
   /** Stop auto route tracking and timers. */
   stop(): void {
     uninstallRoutes?.();
@@ -122,4 +179,4 @@ export const AnalyticsDrop = {
   },
 };
 
-export type { AnalyticsDropValue, AnalyticsDropOptions, UserProperties } from "@analyticsdrop/core";
+export type { AnalyticsDropValue, AnalyticsDropOptions, CapturedEvent, UserProperties } from "@analyticsdrop/core";
